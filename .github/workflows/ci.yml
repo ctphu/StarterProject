@@ -1,23 +1,23 @@
 # ============================================================================
-# Reference solution - Session 8: Registry, Provenance, SemVer, Build Once
-# This is the Session 7 ci.yml, EXTENDED. Still one workflow file.
+# Reference solution - Session 9: Continuous Delivery to Staging
+# This is the Session 8 ci.yml, EXTENDED. Still one workflow file.
 #
 # On a pull request (unchanged from Session 7) - three required checks:
 #   build-and-test, sast, supply-chain   (+ the code-scanning check "CodeQL")
 #
-# On a push to main (after a merge) - two more jobs, never required checks:
-#   release   release-please: keeps a release PR open; when that PR is merged,
-#             creates the Git tag vX.Y.Z, the GitHub release and the CHANGELOG
-#   publish   runs only if ALL gates are green. Loads the exact image that
-#             supply-chain built and scanned (Build Once), pushes it to GHCR,
-#             tags it sha-<commit> (and X.Y.Z on a release), and attaches two
-#             attestations: SLSA build provenance and the CycloneDX SBOM.
+# On a push to main (after a merge) - three more jobs, never required checks:
+#   release         release-please: release PR, tag vX.Y.Z, GitHub release, CHANGELOG
+#   publish         only if ALL gates are green: loads the scanned image, pushes
+#                   it to GHCR, attests provenance and SBOM. Outputs image+digest.
+#   deploy-staging  on the team's own machine (self-hosted runner): verifies the
+#                   provenance, deploys THAT DIGEST to Staging, waits for
+#                   readiness, runs the smoke test. Red = nothing is promoted.
 #
 # The image is built ONCE, in supply-chain. The bytes that were scanned are
 # the bytes that are pushed - publish never runs `docker build`.
 #
 # Later sessions extend THIS file:
-#   Session 9  - deploy the published digest to Staging, smoke tests
+#   Session 9  - deploy-staging: the published digest to Staging, smoke tests  <-- THIS FILE
 #   Session 10 - database migrations and the Production approval gate
 # ============================================================================
 name: CI
@@ -35,9 +35,11 @@ on:
 permissions:
   contents: read
 
+# A newer commit cancels an older run of the same PULL REQUEST - never a run on
+# main: that run may be in the middle of a deployment (Session 9).
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Explicit bash = `bash --noprofile --norc -eo pipefail {0}` (Session 5).
 defaults:
@@ -297,6 +299,10 @@ jobs:
       packages: write               # push to ghcr.io with GITHUB_TOKEN
       id-token: write               # OIDC token for the signing certificate
       attestations: write           # store the attestations
+    # What every later job deploys: the image name and the digest - never a tag.
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
 
     steps:
       - name: Download the release candidate
@@ -370,4 +376,76 @@ jobs:
           sbom-path: release-candidate/devopslab-api.cdx.json
           push-to-registry: true
           create-storage-record: false
-      
+
+  # ---------------------------------------------------------------------------
+  # Session 9 - Continuous Delivery to Staging.
+  #
+  # Runs on the team's own machine (self-hosted runner, label devopslab-host):
+  # that machine IS the Staging host. Only ever on a push to main, only after
+  # publish - so only a scanned, attested image, addressed by its digest.
+  # NOT a required check: it never runs on a pull request.
+  # ---------------------------------------------------------------------------
+  deploy-staging:
+    name: deploy-staging
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, devopslab-host]
+    timeout-minutes: 20
+    environment:
+      name: staging
+      url: http://localhost:${{ vars.API_PORT }}
+    # One deployment to Staging at a time; a running one is never cancelled.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    env:
+      IMAGE_REF: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
+      BASE_URL: http://localhost:${{ vars.API_PORT }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Session 8's question, asked by the pipeline: was THIS digest built by
+      # OUR workflow? An image nobody can vouch for is not deployed.
+      - name: Verify provenance before deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify "oci://$IMAGE_REF" --repo "$GITHUB_REPOSITORY"
+
+      # Everything environment-specific arrives here, from the GitHub
+      # Environment `staging` - not from the image, not from the repository.
+      - name: Deploy by digest
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+        run: bash scripts/deploy.sh staging "$IMAGE_REF"
+
+      # THE STOP CONDITION. A non-zero exit fails this job; every job that
+      # `needs` it - Production, from Session 10 - never starts.
+      - name: Smoke test on Staging
+        run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
+
+      - name: Deployment record
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          committed="$(git log -1 --format=%ct)"
+          lead=$(( $(date +%s) - committed ))
+          {
+            echo "### Staging deployment: $OUTCOME"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_REF%@*}\` |"
+            echo "| **Digest** | \`${IMAGE_REF#*@}\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Deployed by | $GITHUB_ACTOR |"
+            echo "| Commit to Staging-ready | ${lead}s |"
+          } >> "$GITHUB_STEP_SUMMARY"

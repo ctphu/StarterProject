@@ -27,4 +27,5 @@ docs/
 !README.md
 docker-compose*.yml
 nginx/
+deploy/
 scripts/
