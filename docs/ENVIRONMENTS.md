@@ -24,10 +24,28 @@ Search used: `grep -rn -i -E 'localhost|staging|production|prod|\.internal|:1433
 | `src/DevOpsLab.WebApi/Program.cs` — `if (!app.Environment.IsProduction())` migrates and seeds at startup | Acceptable **until Session 10**. From Session 10 migrations are promoted through the pipeline, and this block must stop running outside Development. |
 | `src/DevOpsLab.WebApi/Program.cs` — `app.Environment.EnvironmentName` returned by `GET /` | Reads the environment name; does not branch on it. Good: it lets a smoke test confirm *where* it is talking to. |
 
-## How a change reaches each environment
+## How a change reaches Staging
 
-| Environment | How | Status |
-|---|---|---|
-| Development | `docker compose up -d --build` on a developer machine | in use |
-| Staging | merge to `main` → `publish` → `deploy-staging` deploys the digest | **Session 9** — update this row when the job exists |
-| Production | the same digest, after Staging is green and a reviewer approves | **Session 10** |
+1. A pull request is merged to `main`.
+2. `build-and-test`, `sast`, `supply-chain` run; any red one ends it here.
+3. `publish` pushes the scanned image and outputs its **digest**.
+4. `deploy-staging` (self-hosted runner with the label `devopslab-host`, GitHub Environment `staging`):
+   verify provenance -> `scripts/deploy.sh staging <image>@<digest>` -> `scripts/smoke-test.sh`.
+5. Smoke test red -> the job fails -> nothing is promoted any further.
+
+What belongs to Staging, and where it comes from:
+
+| What | Where it lives |
+|---|---|
+| Compose project | `devopslab-staging` (its own network and its own volume `mssql-data`) |
+| Port | `API_PORT` = `8081`, an Environment **variable** |
+| Environment name | `ASPNETCORE_ENVIRONMENT` = `Staging`, an Environment **variable** |
+| Database password | `MSSQL_SA_PASSWORD`, an Environment **secret** (never the Development one) |
+| Deployed image | `ghcr.io/ctphu/starterproject@sha256:<digest>` - always a digest, never a tag |
+
+To see what is running on the Staging host: `docker ps`, or the summary of the latest
+*deploy-staging* run (it records image, digest and commit).
+
+## Production
+
+Session 10: the same digest, after Staging is green and a reviewer approves. Not deployed yet.
