@@ -19,16 +19,17 @@
 # finding. An exception lives here, in a reviewed file, or nowhere.
 # =============================================================================
 
-vulnerabilities: []
-
-# Example — copy it, then fill it in for real:
-#
-# vulnerabilities:
-#   - id: CVE-2025-00000
-#     paths:
-#       - "usr/lib/x86_64-linux-gnu/libexample.so.1"
-#     statement: >-
-#       Status "affected" with no fixed version in mcr.microsoft.com/dotnet/aspnet
-#       8.0-noble-chiseled-extra as of 2026-11-12. The API never loads libexample.
-#       Owner: Team 3. Re-check when the base image is rebuilt.
-#     expired_at: 2027-02-12
+vulnerabilities:
+  - id: CVE-2026-136270
+    paths:
+      - "devopslab-api:ci (ubuntu 24.04)"
+    statement: >-
+      libc6 2.39-0ubuntu8.9 in mcr.microsoft.com/dotnet/aspnet
+      8.0-noble-chiseled-extra (image built 2026-11-10). Fixed upstream in Ubuntu
+      2.39-0ubuntu8.13, but .NET 8 reached end of support on 2026-11-10 and the base
+      image has not been rebuilt, as of 2026-12-11. The flaw is a privilege escalation
+      in AT_SECURE (setuid) programs through OUTPUT_CHARSET. The container runs as
+      non-root user app (UID 1654), has no shell and no setuid binaries, so the
+      vulnerable path is not reachable. Owner: khinthuzaraung131. Real fix: move to a
+      supported .NET runtime image; re-check when a patched base image is published.
+    expired_at: 2027-01-11
