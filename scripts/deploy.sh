@@ -70,11 +70,22 @@ ok "containers started"
 
 # --- 3. Wait for READINESS - poll, never sleep a fixed time ------------------
 say "3. Wait for $BASE_URL/healthz/ready (up to ${READY_TIMEOUT}s)"
+cid="$(compose ps -q api | head -n 1)"
+[ -n "$cid" ] || die "no api container in project $PROJECT"
 deadline=$(( $(date +%s) + READY_TIMEOUT ))
 ready=0
 while [ "$(date +%s)" -lt "$deadline" ]; do
   code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$BASE_URL/healthz/ready" 2>/dev/null || true)"
   if [ "$code" = "200" ]; then ready=1; break; fi
+  # Fail fast: an api that keeps crashing will not become ready by waiting.
+  # (restart: unless-stopped brings it back, so look at the restart count.)
+  restarts="$(docker inspect --format '{{.RestartCount}}' "$cid" 2>/dev/null || echo 0)"
+  status="$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null || echo unknown)"
+  if [ "$restarts" -ge 3 ] || [ "$status" = "dead" ]; then
+    echo "---- the api container is crash-looping (restarts=$restarts, status=$status) ----" >&2
+    compose logs --tail 40 api >&2 || true
+    die "$ENVIRONMENT api keeps crashing - waiting longer will not help"
+  fi
   sleep 3
 done
 if [ "$ready" -ne 1 ]; then
@@ -86,8 +97,6 @@ ok "ready"
 
 # --- 4. Prove the thing that is running is the thing we asked for ------------
 say "4. Verify the running image"
-cid="$(compose ps -q api | head -n 1)"
-[ -n "$cid" ] || die "no api container in project $PROJECT"
 running="$(docker inspect --format '{{.Config.Image}}' "$cid")"
 [ "$running" = "$IMAGE_REF" ] || die "running '$running', expected '$IMAGE_REF'"
 ok "running $running"
