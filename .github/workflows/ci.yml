@@ -32,7 +32,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -258,6 +258,11 @@ jobs:
       id-token: write               # OIDC token for the signing certificate
       attestations: write           # store the attestations
 
+    # What every later job deploys: the image name and the digest - never a tag.
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+
     steps:
       - name: Download the release candidate
         uses: actions/download-artifact@v8
@@ -334,3 +339,61 @@ jobs:
 
 
       
+
+  deploy-staging:
+    name: deploy-staging
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, devopslab-host]
+    timeout-minutes: 20
+    environment:
+      name: staging
+      url: http://localhost:${{ vars.API_PORT }}
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    env:
+      IMAGE_REF: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
+      BASE_URL: http://localhost:${{ vars.API_PORT }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Verify provenance before deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify "oci://$IMAGE_REF" --repo "$GITHUB_REPOSITORY"
+
+      - name: Deploy by digest
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+        run: bash scripts/deploy.sh staging "$IMAGE_REF"
+
+      - name: Smoke test on Staging
+        run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
+
+      - name: Deployment record
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          committed="$(git log -1 --format=%ct)"
+          lead=$(( $(date +%s) - committed ))
+          {
+            echo "### Staging deployment: $OUTCOME"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_REF%@*}\` |"
+            echo "| **Digest** | \`${IMAGE_REF#*@}\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Deployed by | $GITHUB_ACTOR |"
+            echo "| Commit to Staging-ready | ${lead}s |"
+          } >> "$GITHUB_STEP_SUMMARY"
