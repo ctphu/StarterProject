@@ -6,7 +6,7 @@ digest to Production. A tag is a label — the digest is the artifact.
 
 | Version | Digest (`sha256:…`) | Commit | Date | CI run | Attestation verified by |
 |---|---|---|---|---|---|
-| 0.2.0 | `sha256:b96b838b859698df9611c7760a39cff9216d9ad060c560132fbf3a6addabde9c` | `` | | [run]() | `scripts/verify-release.sh` — PASS ctphu |
+| 0.2.0 | `sha256:b96b838b859698df9611c7760a39cff9216d9ad060c560132fbf3a6addabde9c` | `47ac2e1` | 2026-12-04 | [run](https://github.com/ctphu/StarterProject/actions/runs/47378670763) | `scripts/verify-release.sh` — PASS ctphu |
 
 How to fill a row: open the `publish` job of the main-branch run that created the
 release, copy the **Digest** from the run summary, then run
