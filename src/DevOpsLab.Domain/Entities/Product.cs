@@ -19,12 +19,20 @@ public sealed class Product
 
     private Product() { Sku = string.Empty; Name = string.Empty; }
 
-    private Product(Guid id, Guid categoryId, string sku, string name, decimal price, int stockQuantity)
+   private Product(
+        Guid id,
+        Guid categoryId,
+        string sku,
+        string name,
+        decimal price,
+        int stockQuantity,
+        string subtitle)
     {
         Id = id;
         CategoryId = categoryId;
         Sku = sku;
         Name = name;
+        Subtitle = subtitle;
         Price = price;
         StockQuantity = stockQuantity;
         IsActive = true;
@@ -41,7 +49,13 @@ public sealed class Product
     public bool IsActive { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
-    public static Product Create(Guid categoryId, string sku, string name, decimal price, int stockQuantity)
+    public static Product Create(
+        Guid categoryId,
+        string sku,
+        string name,
+        decimal price,
+        int stockQuantity,
+        string? subtitle = null)
     {
         if (categoryId == Guid.Empty)
             throw new BusinessRuleViolationException("product.category.required", "A product must belong to a category.");
@@ -58,13 +72,27 @@ public sealed class Product
                 "product.name.tooLong",
                 $"Product name must be at most {NameMaxLength} characters.");
 
+        var normalizedSubtitle = string.IsNullOrWhiteSpace(subtitle) ? name : subtitle.Trim();
+
+        if (normalizedSubtitle.Length > SubtitleMaxLength)
+            throw new BusinessRuleViolationException(
+                "product.subtitle.tooLong",
+                $"Product subtitle must be at most {SubtitleMaxLength} characters.");
+
         if (price <= 0m)
             throw new BusinessRuleViolationException("product.price.positive", "Price must be greater than zero.");
 
         if (stockQuantity < 0)
             throw new BusinessRuleViolationException("product.stock.negative", "Stock quantity cannot be negative.");
 
-        return new Product(Guid.NewGuid(), categoryId, sku, name, decimal.Round(price, 2), stockQuantity);
+        return new Product(
+            Guid.NewGuid(),
+            categoryId,
+            sku,
+            name,
+            decimal.Round(price, 2),
+            stockQuantity,
+            normalizedSubtitle);
     }
 
     public void ChangePrice(decimal newPrice)

@@ -32,3 +32,22 @@ container, every schema change must be **backward-compatible** with the previous
   `devopslab-staging_mssql-data` volume and re-deploy the last known-good digest.
 - **Recovery in Production:** Restore from the pre-migration database backup and re-deploy
   the previous known-good digest.
+
+## Phase 1 · Expand Evidence
+
+- **Pull Request:** `#27` — `feat(product-subtitle): add nullable Subtitle column to Products (expand)`
+- **Migration:** `20261212053146_AddProductSubtitleToProducts` (adds nullable `Subtitle` column to `Products`)
+- **Promoted Image Digest:** `sha256:b82e6a9fdc0138a68b578dbb1d1b9c239621ce80de937d64413b7d19ad3d6704`
+- **Staging Deployment Date:** `2026-12-12`
+- **Production Deployment Date:** `2026-12-12`
+- **Backward-Compatibility Proof:** `PASS  the previous version still works on the new schema.` (verified against `sha256:b733a73575ef88158d232067036421e28f82ac34ed99b016f96b141204b11c0f`)
+
+## Phase 2 · Migrate
+
+- **Branch:** `feat/product-subtitle-migrate`
+- **Idempotent Backfill Query:**
+  ```sql
+  UPDATE Products
+  SET Subtitle = Name
+  WHERE Subtitle IS NULL;
+  ```

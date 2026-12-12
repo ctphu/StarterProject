@@ -29,7 +29,7 @@ public sealed class ProductService
         if (await _products.GetBySkuAsync(normalizedSku, cancellationToken) is not null)
             throw new BusinessRuleViolationException("product.sku.duplicate", $"SKU '{normalizedSku}' already exists.");
 
-        var product = Product.Create(request.CategoryId, normalizedSku, request.Name, request.Price, request.StockQuantity);
+        var product = Product.Create(request.CategoryId, normalizedSku, request.Name, request.Price, request.StockQuantity,request.Subtitle);
 
         _products.Add(product);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
