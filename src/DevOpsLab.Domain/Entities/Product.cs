@@ -12,6 +12,7 @@ public sealed class Product
     public const int SkuMinLength = 3;
     public const int SkuMaxLength = 32;
     public const int NameMaxLength = 200;
+    public const int SubtitleMaxLength = 200;
 
     /// <summary>A single price change may not raise the price by more than this factor.</summary>
     public const decimal MaxPriceIncreaseFactor = 1.50m;
@@ -34,6 +35,7 @@ public sealed class Product
     public Guid CategoryId { get; private set; }
     public string Sku { get; private set; }
     public string Name { get; private set; }
+    public string? Subtitle { get; private set; }
     public decimal Price { get; private set; }
     public int StockQuantity { get; private set; }
     public bool IsActive { get; private set; }

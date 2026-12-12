@@ -34,5 +34,8 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
             .WithMany()
             .HasForeignKey(p => p.CategoryId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Property(p => p.Subtitle)
+            .HasMaxLength(Product.SubtitleMaxLength);
     }
 }
