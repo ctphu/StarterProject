@@ -49,12 +49,12 @@ public class ProductTests
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public void Create_WithMissingOrBlankSubtitle_ThrowsBusinessRuleViolation(string subtitle)
+    public void Create_WithMissingOrBlankSubtitle_DefaultsToTrimmedName(string subtitle)
     {
-        var exception = Assert.Throws<BusinessRuleViolationException>(
-            () => Product.Create(CategoryId, "SKU-001", "Valid name", 10m, 1, subtitle));
+        var product = Product.Create(CategoryId, "SKU-001", "  Valid name  ", 10m, 1, subtitle);
 
-        Assert.Equal("product.subtitle.required", exception.Rule);
+        Assert.Equal("Valid name", product.Name);
+        Assert.Equal("Valid name", product.Subtitle);
     }
 
     [Fact]

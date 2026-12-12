@@ -35,16 +35,17 @@ public class ProductServiceTests
     }
 
     [Fact]
-    public async Task CreateAsync_WithBlankSubtitle_ThrowsBusinessRuleViolation()
+    public async Task CreateAsync_WithBlankSubtitle_DefaultsSubtitleToName()
     {
         var sut = CreateSut();
         var request = new CreateProductRequest(_categoryId, "SKU-SUB-01", "Test product", 10m, 1, "   ");
 
-        var exception = await Assert.ThrowsAsync<BusinessRuleViolationException>(() => sut.CreateAsync(request));
+        var response = await sut.CreateAsync(request);
 
-        Assert.Equal("product.subtitle.required", exception.Rule);
-        Assert.Empty(_products.Items);
-        Assert.Equal(0, _unitOfWork.SaveCount);
+        Assert.Equal("Test product", response.Name);
+        Assert.Equal("Test product", response.Subtitle);
+        Assert.Single(_products.Items);
+        Assert.Equal(1, _unitOfWork.SaveCount);
     }
 
     [Fact]

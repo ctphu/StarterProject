@@ -72,10 +72,9 @@ public sealed class Product
                 "product.name.tooLong",
                 $"Product name must be at most {NameMaxLength} characters.");
 
-        if (string.IsNullOrWhiteSpace(subtitle))
-            throw new BusinessRuleViolationException("product.subtitle.required", "Product subtitle is required.");
-
-        var normalizedSubtitle = subtitle.Trim();
+        var normalizedSubtitle = string.IsNullOrWhiteSpace(subtitle)
+            ? name
+            : subtitle.Trim();
 
         if (normalizedSubtitle.Length > SubtitleMaxLength)
             throw new BusinessRuleViolationException(
