@@ -51,3 +51,14 @@ container, every schema change must be **backward-compatible** with the previous
   SET Subtitle = Name
   WHERE Subtitle IS NULL;
   ```
+
+## Phase 3 · Contract
+
+- **Branch:** `feat/product-subtitle-contract`
+- **Pull Request:** `#29` — `feat: enforce non-null product subtitle in Phase 3 contract`
+- **Migration:** `20261212164205_MakeProductSubtitleRequired` (tightens `Products.Subtitle` to `nvarchar(200) NOT NULL`)
+- **Pre-Migration Staging Backup:** `/var/opt/mssql/backup/DevOpsLab-staging-20261212T171451Z-before-5ecdc0bc6331.bak`
+- **Promoted Image Digest:** `sha256:5ecdc0bc6331a972630d6b381156c44234f4ffd24f622f7febb8bec587071a42`
+- **Staging Deployment Date:** `2026-12-12`
+- **Schema Verification (`sys.columns`):** `Subtitle` (`nvarchar`, `max_length = 400`, `is_nullable = 0`)
+- **Backward-Compatibility Proof:** `PASS` against previous Phase 2 digest (`sha256:5f42527354300c4f4519b08038098f12e60add245db832fa260d8621100c0e01`)
