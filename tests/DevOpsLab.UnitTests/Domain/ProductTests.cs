@@ -19,11 +19,12 @@ public class ProductTests
         const string rawSku = " lap-14-pro ";
 
         // Act
-        var product = Product.Create(CategoryId, rawSku, " 14-inch Pro Laptop ", 1899.004m, 25);
+        var product = Product.Create(CategoryId, rawSku, " 14-inch Pro Laptop ", 1899.004m, 25, " Workstation notebook ");
 
         // Assert
         Assert.Equal("LAP-14-PRO", product.Sku);
         Assert.Equal("14-inch Pro Laptop", product.Name);
+        Assert.Equal("Workstation notebook", product.Subtitle);
         Assert.Equal(1899.00m, product.Price);
         Assert.Equal(25, product.StockQuantity);
         Assert.True(product.IsActive);
@@ -40,9 +41,31 @@ public class ProductTests
     public void Create_WithInvalidSku_ThrowsBusinessRuleViolation(string sku)
     {
         var exception = Assert.Throws<BusinessRuleViolationException>(
-            () => Product.Create(CategoryId, sku, "Valid name", 10m, 1));
+            () => Product.Create(CategoryId, sku, "Valid name", 10m, 1, "Valid subtitle"));
 
         Assert.StartsWith("product.sku", exception.Rule);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_WithMissingOrBlankSubtitle_ThrowsBusinessRuleViolation(string subtitle)
+    {
+        var exception = Assert.Throws<BusinessRuleViolationException>(
+            () => Product.Create(CategoryId, "SKU-001", "Valid name", 10m, 1, subtitle));
+
+        Assert.Equal("product.subtitle.required", exception.Rule);
+    }
+
+    [Fact]
+    public void Create_WithTooLongSubtitle_ThrowsBusinessRuleViolation()
+    {
+        var tooLongSubtitle = new string('A', Product.SubtitleMaxLength + 1);
+
+        var exception = Assert.Throws<BusinessRuleViolationException>(
+            () => Product.Create(CategoryId, "SKU-001", "Valid name", 10m, 1, tooLongSubtitle));
+
+        Assert.Equal("product.subtitle.tooLong", exception.Rule);
     }
 
     [Theory]
@@ -52,7 +75,7 @@ public class ProductTests
     public void Create_WithNonPositivePrice_ThrowsBusinessRuleViolation(decimal price)
     {
         var exception = Assert.Throws<BusinessRuleViolationException>(
-            () => Product.Create(CategoryId, "SKU-001", "Valid name", price, 1));
+            () => Product.Create(CategoryId, "SKU-001", "Valid name", price, 1, "Valid subtitle"));
 
         Assert.Equal("product.price.positive", exception.Rule);
     }
@@ -61,7 +84,7 @@ public class ProductTests
     public void Create_WithEmptyCategory_ThrowsBusinessRuleViolation()
     {
         var exception = Assert.Throws<BusinessRuleViolationException>(
-            () => Product.Create(Guid.Empty, "SKU-001", "Valid name", 10m, 1));
+            () => Product.Create(Guid.Empty, "SKU-001", "Valid name", 10m, 1, "Valid subtitle"));
 
         Assert.Equal("product.category.required", exception.Rule);
     }
@@ -70,7 +93,7 @@ public class ProductTests
     public void Create_WithNegativeStock_ThrowsBusinessRuleViolation()
     {
         var exception = Assert.Throws<BusinessRuleViolationException>(
-            () => Product.Create(CategoryId, "SKU-001", "Valid name", 10m, -1));
+            () => Product.Create(CategoryId, "SKU-001", "Valid name", 10m, -1, "Valid subtitle"));
 
         Assert.Equal("product.stock.negative", exception.Rule);
     }
@@ -78,7 +101,7 @@ public class ProductTests
     [Fact]
     public void ChangePrice_WithinAllowedIncrease_UpdatesPrice()
     {
-        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10);
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
 
         product.ChangePrice(150m);
 
@@ -88,7 +111,7 @@ public class ProductTests
     [Fact]
     public void ChangePrice_AboveMaximumIncrease_ThrowsBusinessRuleViolation()
     {
-        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10);
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
 
         var exception = Assert.Throws<BusinessRuleViolationException>(() => product.ChangePrice(150.01m));
 
@@ -99,7 +122,7 @@ public class ProductTests
     [Fact]
     public void Reserve_WithSufficientStock_DecreasesStock()
     {
-        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10);
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
 
         product.Reserve(4);
 
@@ -109,7 +132,7 @@ public class ProductTests
     [Fact]
     public void Reserve_MoreThanAvailable_ThrowsAndLeavesStockUnchanged()
     {
-        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10);
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
 
         var exception = Assert.Throws<BusinessRuleViolationException>(() => product.Reserve(11));
 
@@ -120,7 +143,7 @@ public class ProductTests
     [Fact]
     public void Reserve_OnInactiveProduct_ThrowsBusinessRuleViolation()
     {
-        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10);
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
         product.Deactivate();
 
         var exception = Assert.Throws<BusinessRuleViolationException>(() => product.Reserve(1));
@@ -131,7 +154,7 @@ public class ProductTests
     [Fact]
     public void Restock_WithPositiveQuantity_IncreasesStock()
     {
-        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10);
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
 
         product.Restock(5);
 

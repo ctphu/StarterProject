@@ -36,6 +36,8 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.Property(p => p.Subtitle)
-            .HasMaxLength(Product.SubtitleMaxLength);
+            .HasMaxLength(Product.SubtitleMaxLength)
+            .IsRequired();
+            
     }
 }

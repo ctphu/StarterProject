@@ -2,7 +2,7 @@ using DevOpsLab.Domain.Entities;
 
 namespace DevOpsLab.Application.Products;
 
-public sealed record CreateProductRequest(Guid CategoryId, string Sku, string Name, decimal Price, int StockQuantity, string? Subtitle = null);
+public sealed record CreateProductRequest(Guid CategoryId, string Sku, string Name, decimal Price,int StockQuantity, string Subtitle);
 
 public sealed record ChangePriceRequest(decimal NewPrice);
 
@@ -24,7 +24,7 @@ public sealed record ProductResponse(
         product.CategoryId,
         product.Sku,
         product.Name,
-        string.IsNullOrWhiteSpace(product.Subtitle) ? product.Name : product.Subtitle,
+        product.Subtitle,
         product.Price,
         product.StockQuantity,
         product.IsActive,

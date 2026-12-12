@@ -42,7 +42,7 @@ public class ProductEndpointTests : IClassFixture<ApiFactory>
         var categoryId = list!.Items[0].CategoryId;
 
         var response = await client.PostAsJsonAsync("/api/products",
-            new CreateProductRequest(categoryId, "NEG-001", "Invalid price", -5m, 1));
+            new CreateProductRequest(categoryId, "NEG-001", "Invalid price", -5m, 1, "Test subtitle"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 

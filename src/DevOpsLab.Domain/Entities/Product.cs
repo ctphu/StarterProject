@@ -17,9 +17,9 @@ public sealed class Product
     /// <summary>A single price change may not raise the price by more than this factor.</summary>
     public const decimal MaxPriceIncreaseFactor = 1.50m;
 
-    private Product() { Sku = string.Empty; Name = string.Empty; }
+    private Product() { Sku = string.Empty; Name = string.Empty; Subtitle = string.Empty; }
 
-   private Product(
+    private Product(
         Guid id,
         Guid categoryId,
         string sku,
@@ -43,7 +43,7 @@ public sealed class Product
     public Guid CategoryId { get; private set; }
     public string Sku { get; private set; }
     public string Name { get; private set; }
-    public string? Subtitle { get; private set; }
+    public string Subtitle { get; private set; }
     public decimal Price { get; private set; }
     public int StockQuantity { get; private set; }
     public bool IsActive { get; private set; }
@@ -55,7 +55,7 @@ public sealed class Product
         string name,
         decimal price,
         int stockQuantity,
-        string? subtitle = null)
+        string subtitle)
     {
         if (categoryId == Guid.Empty)
             throw new BusinessRuleViolationException("product.category.required", "A product must belong to a category.");
@@ -72,7 +72,10 @@ public sealed class Product
                 "product.name.tooLong",
                 $"Product name must be at most {NameMaxLength} characters.");
 
-        var normalizedSubtitle = string.IsNullOrWhiteSpace(subtitle) ? name : subtitle.Trim();
+        if (string.IsNullOrWhiteSpace(subtitle))
+            throw new BusinessRuleViolationException("product.subtitle.required", "Product subtitle is required.");
+
+        var normalizedSubtitle = subtitle.Trim();
 
         if (normalizedSubtitle.Length > SubtitleMaxLength)
             throw new BusinessRuleViolationException(

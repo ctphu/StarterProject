@@ -79,6 +79,7 @@ namespace DevOpsLab.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.Property<string>("Subtitle")
+                        .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
