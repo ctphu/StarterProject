@@ -47,6 +47,7 @@ PROJECT="devopslab-$ENVIRONMENT"
 NAME="$PROJECT-compat-old"
 compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" "$@"; }
 
+export IMAGE="$OLD_REF"
 current_cid="$(compose ps -q api | head -n 1)"
 [ -n "$current_cid" ] || { echo "FAIL  $PROJECT is not running - deploy it first." >&2; exit 1; }
 current="$(docker inspect --format '{{.Config.Image}}' "$current_cid")"
