@@ -26,7 +26,8 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.StockQuantity).IsRequired();
         builder.Property(p => p.IsActive).IsRequired();
         builder.Property(p => p.CreatedAtUtc).IsRequired();
-
+        // No .IsRequired(): the previous version inserts rows without this column.
+        builder.Property(p => p.Title).HasMaxLength(Product.NameMaxLength);
         builder.HasIndex(p => p.Sku).IsUnique();
         builder.HasIndex(p => p.CategoryId);
 
