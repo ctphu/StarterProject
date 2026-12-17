@@ -27,3 +27,4 @@ appsettings.Local.json
 .DS_Store
 Thumbs.db
 scripts/plant-pt1.sh
+custom.json
