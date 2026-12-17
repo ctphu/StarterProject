@@ -19,7 +19,22 @@
 # finding. An exception lives here, in a reviewed file, or nowhere.
 # =============================================================================
 
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-136270
+    purls:
+      - "pkg:deb/ubuntu/libc6@2.39-0ubuntu8.9?arch=amd64&distro=ubuntu-24.04"
+    statement: >-
+      libc6 2.39-0ubuntu8.9 in mcr.microsoft.com/dotnet/aspnet:8.0-noble-chiseled-extra
+      (digest sha256:85063596009fe20db4108253acfff4edd36a60c343fec5d2fd6da53d4f1d9f5d).
+      Ubuntu fixed it in 2.39-0ubuntu8.13, but Microsoft has not rebuilt the base
+      image yet (checked 2026-12-11: the scan fails on main and on every PR).
+      The flaw concerns AT_SECURE (privileged) programs reading OUTPUT_CHARSET.
+      The image is chiseled (no shell, no package manager) and the API runs as the
+      non-root user `app` (docs/adr-0001-base-image.md). No fix can be applied in
+      this image: there is no package manager to upgrade libc6.
+      Owner: ctphu. Remove this entry and rebuild as soon as the base image ships
+      libc6 2.39-0ubuntu8.13 or newer.
+    expired_at: 2027-01-11
 
 # Example — copy it, then fill it in for real:
 #
