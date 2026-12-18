@@ -72,6 +72,27 @@ public sealed class ProductService
 
         return ProductResponse.FromEntity(product);
     }
+        public async Task<ProductResponse> SetSalePriceAsync(Guid id, SetSalePriceRequest request, CancellationToken cancellationToken = default)
+    {
+        var product = await _products.GetByIdAsync(id, cancellationToken)
+                      ?? throw new NotFoundException("Product", id);
+
+        product.SetSalePrice(request.SalePrice);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return ProductResponse.FromEntity(product);
+    }
+
+    public async Task<ProductResponse> ClearSalePriceAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var product = await _products.GetByIdAsync(id, cancellationToken)
+                      ?? throw new NotFoundException("Product", id);
+
+        product.ClearSalePrice();
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return ProductResponse.FromEntity(product);
+    }
 
     public async Task<ProductResponse> ReserveStockAsync(Guid id, ReserveStockRequest request, CancellationToken cancellationToken = default)
     {

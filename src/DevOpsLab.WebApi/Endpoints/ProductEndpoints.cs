@@ -50,6 +50,26 @@ public static class ProductEndpoints
             return Results.Ok(updated);
         })
         .WithName("ChangeProductPrice");
+                group.MapPut("/{id:guid}/sale", async (
+            Guid id,
+            SetSalePriceRequest request,
+            ProductService service,
+            CancellationToken cancellationToken) =>
+        {
+            var updated = await service.SetSalePriceAsync(id, request, cancellationToken);
+            return Results.Ok(updated);
+        })
+        .WithName("SetProductSalePrice");
+
+        group.MapDelete("/{id:guid}/sale", async (
+            Guid id,
+            ProductService service,
+            CancellationToken cancellationToken) =>
+        {
+            var updated = await service.ClearSalePriceAsync(id, cancellationToken);
+            return Results.Ok(updated);
+        })
+        .WithName("ClearProductSalePrice");
 
         group.MapPost("/{id:guid}/reserve", async (
             Guid id,

@@ -34,6 +34,7 @@ public sealed class Product
         Name = name;
         Subtitle = subtitle;
         Price = price;
+        ListPrice = price;
         StockQuantity = stockQuantity;
         IsActive = true;
         CreatedAtUtc = DateTime.UtcNow;
@@ -49,7 +50,9 @@ public sealed class Product
     public bool IsActive { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
-    // Expand (Session 10): the columns exist; nothing reads or writes them yet.
+    // Pricing (Session 10). ListPrice = the normal price. SalePrice = an optional lower price.
+    // Price is what the customer pays and is ALWAYS SalePrice ?? ListPrice.
+    // The old Price column stays until the Contract phase.
     public decimal? ListPrice { get; private set; }
     public decimal? SalePrice { get; private set; }
 
@@ -101,17 +104,54 @@ public sealed class Product
             normalizedSubtitle);
     }
 
+      /// <summary>Changes the LIST price. The price paid stays SalePrice ?? ListPrice.</summary>
     public void ChangePrice(decimal newPrice)
     {
         if (newPrice <= 0m)
             throw new BusinessRuleViolationException("product.price.positive", "Price must be greater than zero.");
 
-        if (newPrice > Price * MaxPriceIncreaseFactor)
+        // Rows written by the Expand version have no ListPrice yet: Price is the list price.
+        var currentList = ListPrice ?? Price;
+
+        if (newPrice > currentList * MaxPriceIncreaseFactor)
             throw new BusinessRuleViolationException(
                 "product.price.increaseTooLarge",
-                $"A single price change may not exceed {(MaxPriceIncreaseFactor - 1m) * 100m:0}% of the current price.");
+                $"A single price change may not exceed {(MaxPriceIncreaseFactor - 1m) * 100m:0}% of the current list price.");
 
-        Price = decimal.Round(newPrice, 2);
+        newPrice = decimal.Round(newPrice, 2);
+
+        if (SalePrice is not null && newPrice <= SalePrice)
+            throw new BusinessRuleViolationException(
+                "product.price.belowSale",
+                "The list price must stay above the sale price.");
+
+        ListPrice = newPrice;
+        Price = SalePrice ?? newPrice;
+    }
+
+    public void SetSalePrice(decimal salePrice)
+    {
+        if (salePrice <= 0m)
+            throw new BusinessRuleViolationException("product.sale.positive", "Sale price must be greater than zero.");
+
+        salePrice = decimal.Round(salePrice, 2);
+        var list = ListPrice ?? Price;
+
+        if (salePrice >= list)
+            throw new BusinessRuleViolationException(
+                "product.sale.notBelowList",
+                "Sale price must be below the list price.");
+
+        ListPrice = list;      // fills the column for a row the Expand version wrote
+        SalePrice = salePrice;
+        Price = salePrice;
+    }
+
+    public void ClearSalePrice()
+    {
+        ListPrice ??= Price;
+        SalePrice = null;
+        Price = ListPrice.Value;
     }
 
     public void Reserve(int quantity)

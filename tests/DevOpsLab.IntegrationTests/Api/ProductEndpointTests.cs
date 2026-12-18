@@ -64,4 +64,100 @@ public class ProductEndpointTests : IClassFixture<ApiFactory>
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    // ---- Pricing: list price, sale price, effective price (Session 10, Migrate) ----
+
+    private static async Task<ProductResponse> CreateProductAsync(HttpClient client, string sku, decimal price)
+    {
+        var list = await client.GetFromJsonAsync<PagedResult<ProductResponse>>("/api/products");
+        var categoryId = list!.Items[0].CategoryId;
+
+        var response = await client.PostAsJsonAsync("/api/products",
+            new CreateProductRequest(categoryId, sku, "Pricing test product", price, 5, "Pricing test"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<ProductResponse>())!;
+    }
+
+    [Fact]
+    public async Task CreateProduct_ReturnsListPriceEqualToPriceAndNoSale()
+    {
+        var client = _factory.CreateClient();
+
+        var created = await CreateProductAsync(client, "PRC-001", 100m);
+
+        Assert.Equal(100m, created.Price);
+        Assert.Equal(100m, created.ListPrice);
+        Assert.Null(created.SalePrice);
+    }
+
+    [Fact]
+    public async Task SetSalePrice_ReturnsListSaleAndEffectivePrice()
+    {
+        var client = _factory.CreateClient();
+        var product = await CreateProductAsync(client, "PRC-002", 100m);
+
+        var response = await client.PutAsJsonAsync($"/api/products/{product.Id}/sale", new SetSalePriceRequest(80m));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<ProductResponse>();
+        Assert.Equal(80m, updated!.Price);
+        Assert.Equal(100m, updated.ListPrice);
+        Assert.Equal(80m, updated.SalePrice);
+    }
+
+    [Fact]
+    public async Task SetSalePrice_NotBelowListPrice_ReturnsBadRequestWithRule()
+    {
+        var client = _factory.CreateClient();
+        var product = await CreateProductAsync(client, "PRC-003", 100m);
+
+        var response = await client.PutAsJsonAsync($"/api/products/{product.Id}/sale", new SetSalePriceRequest(100m));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<Dictionary<string, object>>();
+        Assert.Equal("product.sale.notBelowList", problem!["rule"].ToString());
+    }
+
+    [Fact]
+    public async Task SetSalePrice_ForUnknownProduct_ReturnsNotFound()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.PutAsJsonAsync($"/api/products/{Guid.NewGuid()}/sale", new SetSalePriceRequest(10m));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ClearSalePrice_RestoresListPrice()
+    {
+        var client = _factory.CreateClient();
+        var product = await CreateProductAsync(client, "PRC-004", 100m);
+        await client.PutAsJsonAsync($"/api/products/{product.Id}/sale", new SetSalePriceRequest(80m));
+
+        var response = await client.DeleteAsync($"/api/products/{product.Id}/sale");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<ProductResponse>();
+        Assert.Equal(100m, updated!.Price);
+        Assert.Equal(100m, updated.ListPrice);
+        Assert.Null(updated.SalePrice);
+    }
+
+    [Fact]
+    public async Task ChangePrice_WhileOnSale_ChangesListPriceAndKeepsSalePrice()
+    {
+        var client = _factory.CreateClient();
+        var product = await CreateProductAsync(client, "PRC-005", 100m);
+        await client.PutAsJsonAsync($"/api/products/{product.Id}/sale", new SetSalePriceRequest(80m));
+
+        var response = await client.PostAsJsonAsync($"/api/products/{product.Id}/price", new ChangePriceRequest(120m));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<ProductResponse>();
+        Assert.Equal(120m, updated!.ListPrice);
+        Assert.Equal(80m, updated.SalePrice);
+        Assert.Equal(80m, updated.Price);
+    }
 }

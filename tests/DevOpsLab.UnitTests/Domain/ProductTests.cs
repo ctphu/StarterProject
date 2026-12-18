@@ -160,4 +160,178 @@ public class ProductTests
 
         Assert.Equal(15, product.StockQuantity);
     }
+
+    // ---- Pricing: list price, sale price, effective price (Session 10, Migrate) ----
+
+    // A row written by the Expand version: Price is filled, ListPrice is NULL.
+    private static Product LegacyRow(decimal price)
+    {
+        var product = Product.Create(CategoryId, "OLD-001", "Old row", price, 1, "Old row");
+        typeof(Product).GetProperty(nameof(Product.ListPrice))!.SetValue(product, null);
+        return product;
+    }
+
+    [Fact]
+    public void Create_SetsListPriceToPrice_WithoutSale()
+    {
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
+
+        Assert.Equal(100m, product.ListPrice);
+        Assert.Null(product.SalePrice);
+        Assert.Equal(100m, product.Price);
+    }
+
+    [Fact]
+    public void ChangePrice_WithoutSale_UpdatesListPriceAndPrice()
+    {
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
+
+        product.ChangePrice(120m);
+
+        Assert.Equal(120m, product.ListPrice);
+        Assert.Equal(120m, product.Price);
+        Assert.Null(product.SalePrice);
+    }
+
+    [Fact]
+    public void ChangePrice_WhileOnSale_ChangesListPriceAndKeepsPriceAtSalePrice()
+    {
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
+        product.SetSalePrice(80m);
+
+        product.ChangePrice(120m);
+
+        Assert.Equal(120m, product.ListPrice);
+        Assert.Equal(80m, product.SalePrice);
+        Assert.Equal(80m, product.Price);
+    }
+
+    [Fact]
+    public void ChangePrice_IncreaseIsMeasuredAgainstListPrice_NotSalePrice()
+    {
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
+        product.SetSalePrice(50m);
+
+        // 150 is exactly +50% of the LIST price (100); it would be +200% of the sale price (50).
+        product.ChangePrice(150m);
+
+        Assert.Equal(150m, product.ListPrice);
+        Assert.Equal(50m, product.Price);
+    }
+
+    [Theory]
+    [InlineData(90)]
+    [InlineData(80)]
+    public void ChangePrice_AtOrBelowSalePrice_ThrowsBelowSale(decimal newListPrice)
+    {
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
+        product.SetSalePrice(90m);
+
+        var exception = Assert.Throws<BusinessRuleViolationException>(() => product.ChangePrice(newListPrice));
+
+        Assert.Equal("product.price.belowSale", exception.Rule);
+        Assert.Equal(100m, product.ListPrice);
+        Assert.Equal(90m, product.Price);
+    }
+
+    [Fact]
+    public void SetSalePrice_BelowListPrice_SetsSaleAndEffectivePrice()
+    {
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
+
+        product.SetSalePrice(79.994m);
+
+        Assert.Equal(100m, product.ListPrice);
+        Assert.Equal(79.99m, product.SalePrice);
+        Assert.Equal(79.99m, product.Price);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void SetSalePrice_NotPositive_ThrowsSalePositive(decimal salePrice)
+    {
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
+
+        var exception = Assert.Throws<BusinessRuleViolationException>(() => product.SetSalePrice(salePrice));
+
+        Assert.Equal("product.sale.positive", exception.Rule);
+        Assert.Null(product.SalePrice);
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(100.01)]
+    [InlineData(150)]
+    public void SetSalePrice_AtOrAboveListPrice_ThrowsNotBelowList(decimal salePrice)
+    {
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
+
+        var exception = Assert.Throws<BusinessRuleViolationException>(() => product.SetSalePrice(salePrice));
+
+        Assert.Equal("product.sale.notBelowList", exception.Rule);
+        Assert.Null(product.SalePrice);
+        Assert.Equal(100m, product.Price);
+    }
+
+    [Fact]
+    public void ClearSalePrice_RestoresListPrice()
+    {
+        var product = Product.Create(CategoryId, "SKU-001", "Valid name", 100m, 10, "Valid subtitle");
+        product.SetSalePrice(80m);
+
+        product.ClearSalePrice();
+
+        Assert.Null(product.SalePrice);
+        Assert.Equal(100m, product.ListPrice);
+        Assert.Equal(100m, product.Price);
+    }
+
+    // ---- Rows written by the previous (Expand) version: ListPrice is NULL ----
+
+    [Fact]
+    public void LegacyRow_SetSalePrice_FillsListPriceFromPrice()
+    {
+        var product = LegacyRow(100m);
+        Assert.Null(product.ListPrice);
+
+        product.SetSalePrice(80m);
+
+        Assert.Equal(100m, product.ListPrice);
+        Assert.Equal(80m, product.SalePrice);
+        Assert.Equal(80m, product.Price);
+    }
+
+    [Fact]
+    public void LegacyRow_ChangePrice_UsesPriceAsListPriceAndFillsIt()
+    {
+        var product = LegacyRow(100m);
+
+        product.ChangePrice(120m);
+
+        Assert.Equal(120m, product.ListPrice);
+        Assert.Equal(120m, product.Price);
+    }
+
+    [Fact]
+    public void LegacyRow_ChangePrice_AboveMaximumIncrease_Throws()
+    {
+        var product = LegacyRow(100m);
+
+        var exception = Assert.Throws<BusinessRuleViolationException>(() => product.ChangePrice(150.01m));
+
+        Assert.Equal("product.price.increaseTooLarge", exception.Rule);
+    }
+
+    [Fact]
+    public void LegacyRow_ClearSalePrice_FillsListPriceFromPrice()
+    {
+        var product = LegacyRow(100m);
+
+        product.ClearSalePrice();
+
+        Assert.Equal(100m, product.ListPrice);
+        Assert.Null(product.SalePrice);
+        Assert.Equal(100m, product.Price);
+    }
 }
