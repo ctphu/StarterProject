@@ -1,24 +1,29 @@
 # ============================================================================
-# Reference solution - Session 9: Continuous Delivery to Staging
-# This is the Session 8 ci.yml, EXTENDED. Still one workflow file.
+# Reference solution - Session 11: Blue-Green, zero downtime, automated rollback
+# This is the Session 10 ci.yml. The JOBS are almost unchanged: the release
+# logic lives in scripts/deploy.sh, which is now Blue-Green. Still one workflow file.
 #
 # On a pull request (unchanged from Session 7) - three required checks:
 #   build-and-test, sast, supply-chain   (+ the code-scanning check "CodeQL")
 #
-# On a push to main (after a merge) - three more jobs, never required checks:
-#   release         release-please: release PR, tag vX.Y.Z, GitHub release, CHANGELOG
-#   publish         only if ALL gates are green: loads the scanned image, pushes
-#                   it to GHCR, attests provenance and SBOM. Outputs image+digest.
-#   deploy-staging  on the team's own machine (self-hosted runner): verifies the
-#                   provenance, deploys THAT DIGEST to Staging, waits for
-#                   readiness, runs the smoke test. Red = nothing is promoted.
+# On a push to main (after a merge) - four more jobs, never required checks:
+#   release            release-please: release PR, tag vX.Y.Z, GitHub release, CHANGELOG
+#   publish            only if ALL gates are green: loads the scanned image, pushes
+#                      it to GHCR, attests provenance and SBOM. Outputs image+digest.
+#   deploy-staging     self-hosted runner. scripts/deploy.sh: backup -> migrate ->
+#                      old version still fine? -> start the new version as the
+#                      IDLE colour -> ready -> smoke -> SWITCH (nginx reload) ->
+#                      watch -> keep the old colour. Rolls back by itself.
+#   deploy-production  needs deploy-staging. Waits for a named reviewer
+#                      (environment `production`), then runs the SAME script with
+#                      the SAME digest. A machine decided it is safe; a person
+#                      decides it is time.
 #
 # The image is built ONCE, in supply-chain. The bytes that were scanned are
 # the bytes that are pushed - publish never runs `docker build`.
 #
 # Later sessions extend THIS file:
-#   Session 9  - deploy-staging: the published digest to Staging, smoke tests  <-- THIS FILE
-#   Session 10 - database migrations and the Production approval gate
+#   Session 12 - structured logging, metrics, dashboards
 # ============================================================================
 name: CI
 
@@ -250,8 +255,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
-      # Build Once. On main only: hand the image that was just built and
-      # scanned, and its SBOM, to the publish job. Kept one day: a hand-over.
+      # 6. Session 8 - Build Once. On main only: hand the image that was just
+      #    built and scanned, and its SBOM, to the publish job. Nothing is
+      #    rebuilt later. Kept one day: it is a hand-over, not an archive.
       - name: Save the scanned image (main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
@@ -268,6 +274,12 @@ jobs:
           retention-days: 1
           overwrite: true
 
+  # --------------------------------------------------------------------------
+  # Session 8 - release-please. Runs on main only. It never builds anything.
+  # It reads the Conventional Commits since the last release and keeps ONE
+  # release pull request open ("chore(main): release 0.2.0"). Merging that PR
+  # is the decision to release: it creates tag vX.Y.Z, the GitHub release and
+  # the CHANGELOG entry, and this job then reports release_created=true.
   release:
     name: release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -280,6 +292,7 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       version: ${{ steps.release.outputs.version }}
+
     steps:
       - name: release-please
         id: release
@@ -288,6 +301,9 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  # --------------------------------------------------------------------------
+  # Session 8 - publish. Only after EVERY gate is green, only on main.
+  # Not a required check: it does not run on pull requests.
   publish:
     name: publish
     needs: [build-and-test, sast, supply-chain, release]
@@ -297,7 +313,7 @@ jobs:
     permissions:
       contents: read
       packages: write               # push to ghcr.io with GITHUB_TOKEN
-      id-token: write               # OIDC token for the signing certificate
+      id-token: write               # OIDC token for the Sigstore signing certificate
       attestations: write           # store the attestations
     # What every later job deploys: the image name and the digest - never a tag.
     outputs:
@@ -320,6 +336,8 @@ jobs:
         id: name
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
+      # GITHUB_TOKEN: issued for this job, scoped by `permissions:`, expires
+      # when the job ends. No registry password is stored anywhere.
       - name: Log in to GHCR
         uses: docker/login-action@v4
         with:
@@ -337,35 +355,42 @@ jobs:
           sha_tag="sha-${GITHUB_SHA::7}"
           docker tag devopslab-api:ci "$IMAGE:$sha_tag"
           docker push "$IMAGE:$sha_tag"
+          tags="$sha_tag"
 
           # A release adds a SemVer tag to the SAME image: same digest.
           if [ "$RELEASE_CREATED" = "true" ]; then
             docker tag devopslab-api:ci "$IMAGE:$VERSION"
             docker push "$IMAGE:$VERSION"
+            tags="$tags, $VERSION"
           fi
-          
+
           ref="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$sha_tag")"
           digest="${ref#*@}"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
           {
             echo "### Published"
+            echo ""
             echo "| | |"
             echo "|---|---|"
             echo "| Image | \`$IMAGE\` |"
-            echo "| Tags | $sha_tag |"
+            echo "| Tags | $tags |"
             echo "| **Digest** | \`$digest\` |"
             echo "| Commit | \`$GITHUB_SHA\` |"
+            echo ""
+            echo "Promote by digest: \`$IMAGE@$digest\`"
           } >> "$GITHUB_STEP_SUMMARY"
-      # SLSA build provenance: a signed statement that THIS workflow, from THIS
-      # commit of THIS repository, produced THIS digest.
+
+      # SLSA build provenance: signed statement that THIS workflow, from THIS
+      # commit of THIS repository, produced THIS digest. Pushed next to the
+      # image, so anyone who can pull it can verify it.
       - name: Attest build provenance
         uses: actions/attest@v4
         with:
           subject-name: ${{ steps.name.outputs.image }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
-          create-storage-record: false
+          create-storage-record: false    # storage records need an organisation-owned repo
 
       # The SBOM of the same digest, signed the same way.
       - name: Attest SBOM
@@ -419,6 +444,8 @@ jobs:
 
       # Everything environment-specific arrives here, from the GitHub
       # Environment `staging` - not from the image, not from the repository.
+      # Session 11: deploy.sh is a Blue-Green release with automated rollback.
+      # A release that rolls back exits non-zero: this job is red, the system is up.
       - name: Deploy by digest
         env:
           MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
@@ -430,6 +457,31 @@ jobs:
       # `needs` it - Production, from Session 10 - never starts.
       - name: Smoke test on Staging
         run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
+
+      # The rollback guarantee, checked on every release: the PREVIOUS version
+      # is still running as the standby colour - it must still read and write
+      # next to the new one. If it cannot, switching back would not recover
+      # Production - so Production is never offered this digest.
+      - name: Previous version still works next to the new one
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+        run: bash scripts/verify-backward-compat.sh staging
+
+      # What is serving, what is standing by - on the run's summary page.
+      - name: Blue-Green status
+        if: always()
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+        run: |
+          {
+            echo '```'
+            bash scripts/bluegreen.sh status staging || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Deployment record
         if: always()
@@ -448,4 +500,70 @@ jobs:
             echo "| Commit | \`$GITHUB_SHA\` |"
             echo "| Deployed by | $GITHUB_ACTOR |"
             echo "| Commit to Staging-ready | ${lead}s |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # Session 10 - the Production gate.
+  #
+  # `needs: deploy-staging`: Production is only ever OFFERED a digest that was
+  # deployed to Staging, passed the smoke test there, and whose migration left
+  # the previous version working.
+  # `environment: production`: the job then WAITS for a named reviewer
+  # (Settings -> Environments -> production -> Required reviewers).
+  # Same script, same digest, same migration bundle - only the environment's
+  # variables and secret differ.
+  # ---------------------------------------------------------------------------
+  deploy-production:
+    name: deploy-production
+    needs: [publish, deploy-staging]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, devopslab-host]
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: http://localhost:${{ vars.API_PORT }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_REF: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
+      BASE_URL: http://localhost:${{ vars.API_PORT }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Deploy by digest
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+          SEED_DEMO_DATA: ${{ vars.SEED_DEMO_DATA }}
+        run: bash scripts/deploy.sh production "$IMAGE_REF"
+
+      - name: Smoke test on Production
+        run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
+
+      - name: Deployment record
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          committed="$(git log -1 --format=%ct)"
+          lead=$(( $(date +%s) - committed ))
+          {
+            echo "### Production deployment: $OUTCOME"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_REF%@*}\` |"
+            echo "| **Digest** | \`${IMAGE_REF#*@}\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Triggered by | $GITHUB_ACTOR |"
+            echo "| Commit to Production-ready | ${lead}s (includes the wait for approval) |"
+            echo ""
+            echo "Approved by: see the review on this run, and Settings -> Environments -> production."
           } >> "$GITHUB_STEP_SUMMARY"
