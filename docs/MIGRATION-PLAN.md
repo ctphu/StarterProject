@@ -1,3 +1,4 @@
+
 # Migration Plan — `pricing`: `Price` → `ListPrice`, `SalePrice`
 
 Team: Team 2 — Pricing   Authors: khinthuzaraung   Reviewed by: yuyukhine, kaungsattwin
@@ -93,13 +94,19 @@ WHERE ListPrice IS NULL
 
 ## 6. Evidence log
 
-| Phase    | Pull request | Digest promoted                                                             | Staging    | Production | Proof                              |
-| -------- | ------------ | --------------------------------------------------------------------------- | ---------- | ---------- | ---------------------------------- |
-| Expand   | #34          | `sha256:dd992ba4967b52cdf6fd4f64d0530b7a6dbf969f5510d35d37318f830ae23958` | 2026-12-18 | 2026-12-18 | `verify-backward-compat.sh` PASS |
-| Migrate  | #            | `sha256:…`                                                               | date       | date       | drift = 0                          |
-| Contract | #            | `sha256:…`                                                               | date       | date       | preconditions ticked               |
+| Phase    | Pull request | Digest promoted                                                             | Staging    | Production | Proof                                 |
+| -------- | ------------ | --------------------------------------------------------------------------- | ---------- | ---------- | ------------------------------------- |
+| Expand   | #34          | `sha256:dd992ba4967b52cdf6fd4f64d0530b7a6dbf969f5510d35d37318f830ae23958` | 2026-12-18 | 2026-12-18 | `verify-backward-compat.sh` PASS    |
+| Migrate  | #37          | `sha256:b2571e79ec7793bbaa55ba7611d08c65b9f3c4ffdbbdd6262b017ef73073def9` | 2026-12-18 | 2026-12-18 | drift = 0 (after 1 repair in Staging) |
+| Contract | #            | `sha256:…`                                                               | date       | date       | preconditions ticked                  |
 
-Expand: commit `c052820`, run #87 (staging and production green). Same digest in both environments (`docker ps`: image `dd992ba4967b`). Production deployment approved by2500IT10010, Kaung-Satt-Win.
+Expand: commit `c052820`, run #87 (staging and production green). Same digest in both environments (`docker ps`: image `dd992ba4967b`). The production deployment of run #87 was **not gated**: the environment's reviewers had not been saved yet. The gate is shown on run #90 (see the appendix).
+
+Migrate: PR #37, commit `411383b`, run #94 (staging and production green). Migration `20261218075708_MigratePricing` (data only: the backfill statement of section 3). Production deployment approved by 2500IT10010 (no comment on the approval) after the 1 minute wait timer.
+
+Drift query after the Migrate release, 2026-12-18: Staging = 1, Production = 0. The one row was `COMPAT-1797588858` (price 1.00, ListPrice NULL): a probe product that `verify-backward-compat.sh` created through the previous (Expand) version after the backfill had run. Repaired in Staging with the drift-repair statement of section 5 (1 row affected). Second check: Staging = 0, Production = 0.
+
+Fault-injection switch (Session 11): PR #38, commit `2957f0b`, run #97, digest `sha256:f182fb3587460d93a13e9d98fe337e352d5776420cd267803803dc7465b21936`. It contains the Migrate phase. Production deployment approved by 2500IT10010 (comment: "Checked that the switch is off by default and that /healthz is not affected.").
 
 Output of the manual proof on 2026-12-18:
 
