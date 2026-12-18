@@ -1,4 +1,3 @@
-
 # Migration Plan — `pricing`: `Price` → `ListPrice`, `SalePrice`
 
 Team: Team 2 — Pricing   Authors: khinthuzaraung   Reviewed by: yuyukhine, kaungsattwin
@@ -143,3 +142,5 @@ column. It was merged and deployed in Staging and Production on 2026-12-12 and s
 - Expand: PR #27 `feat(product-subtitle): add nullable Subtitle column to Products (expand)`, migration `20261212053146_AddProductSubtitleToProducts`, digest `sha256:b82e6a9fdc0138a68b578dbb1d1b9c239621ce80de937d64413b7d19ad3d6704`; proof `PASS` against `sha256:b733a73575ef88158d232067036421e28f82ac34ed99b016f96b141204b11c0f`.
 - Migrate: backfill `UPDATE Products SET Subtitle = Name WHERE Subtitle IS NULL;` (idempotent).
 - Contract: migration `20261212164205_MakeProductSubtitleRequired` (`Subtitle` is now NOT NULL); fix #31 defaults a missing subtitle to the product name on create.
+
+Production deployment of the Expand (run #87) ran before the environment's reviewers were saved, so it was not gated. The gate was then enabled and shown on run #90 (re-run of deploy-production, same image): approved by Kaung-Satt-Win ("reviewed") after the 1 minute wait timer.
