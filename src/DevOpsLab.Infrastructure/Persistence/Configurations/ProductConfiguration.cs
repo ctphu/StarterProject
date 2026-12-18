@@ -38,6 +38,10 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.Subtitle)
             .HasMaxLength(Product.SubtitleMaxLength)
             .IsRequired();
+
+        // No .IsRequired(): the previous version inserts rows without these columns.
+        builder.Property(p => p.ListPrice).HasPrecision(18, 2);
+        builder.Property(p => p.SalePrice).HasPrecision(18, 2);
             
     }
 }

@@ -49,6 +49,10 @@ public sealed class Product
     public bool IsActive { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
+    // Expand (Session 10): the columns exist; nothing reads or writes them yet.
+    public decimal? ListPrice { get; private set; }
+    public decimal? SalePrice { get; private set; }
+
     public static Product Create(
         Guid categoryId,
         string sku,
