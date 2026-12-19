@@ -1,0 +1,9 @@
+# Alertmanager configuration - a placeholder until Session 13.
+# Every alert goes to a receiver that does nothing.
+
+route:
+  receiver: nobody
+  group_by: ["alertname", "environment"]
+
+receivers:
+  - name: nobody
