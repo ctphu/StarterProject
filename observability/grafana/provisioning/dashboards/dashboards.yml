@@ -1,0 +1,14 @@
+# Dashboards as code: every *.json in observability/grafana/dashboards is
+# loaded into the folder "DevOpsLab" and re-read every 10 seconds.
+# A dashboard that exists only inside Grafana is lost with the machine.
+apiVersion: 1
+
+providers:
+  - name: devopslab
+    folder: DevOpsLab
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards
