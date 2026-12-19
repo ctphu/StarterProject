@@ -1,3 +1,4 @@
+
 # Releases
 
 Every release is an image in GHCR, identified by its **digest**. Environments are
@@ -24,6 +25,8 @@ Previous digest (the version before the Expand migration):
 - **V2** (Migrate and fault-injection switch): `sha256:f182fb3587460d93a13e9d98fe337e352d5776420cd267803803dc7465b21936`
 
 V1 and V2 can run next to each other on one database because the Migrate release only added data.
+
+Rollback: `bash scripts/bluegreen.sh switch <environment> <standby colour>`
 
 ## Retention policy
 
