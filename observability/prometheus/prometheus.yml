@@ -1,0 +1,38 @@
+# Prometheus configuration (Session 12). Session 13 adds alert rules in rules/.
+#
+# Prometheus PULLS: every scrape_interval it sends GET /metrics to each target.
+# A target that does not answer is not an error in a log somewhere - it is a
+# number: up == 0.
+
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # The application. One target per colour per environment, addressed by
+  # container name (unique on this machine). The labels are added HERE, by
+  # Prometheus: the application does not know which colour it is.
+  - job_name: devopslab-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["devopslab-staging-api-blue-1:8080"]
+        labels: { environment: staging, colour: blue }
+      - targets: ["devopslab-staging-api-green-1:8080"]
+        labels: { environment: staging, colour: green }
+      - targets: ["devopslab-production-api-blue-1:8080"]
+        labels: { environment: production, colour: blue }
+      - targets: ["devopslab-production-api-green-1:8080"]
+        labels: { environment: production, colour: green }
+
+  # Prometheus watching itself.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
