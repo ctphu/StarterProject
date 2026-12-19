@@ -1,6 +1,7 @@
 # ============================================================================
-# Reference solution - Session 10: Safe migrations and the Production gate
-# This is the Session 9 ci.yml, EXTENDED. Still one workflow file.
+# Reference solution - Session 11: Blue-Green, zero downtime, automated rollback
+# This is the Session 10 ci.yml. The JOBS are almost unchanged: the release
+# logic lives in scripts/deploy.sh, which is now Blue-Green. Still one workflow file.
 #
 # On a pull request (unchanged from Session 7) - three required checks:
 #   build-and-test, sast, supply-chain   (+ the code-scanning check "CodeQL")
@@ -9,9 +10,10 @@
 #   release            release-please: release PR, tag vX.Y.Z, GitHub release, CHANGELOG
 #   publish            only if ALL gates are green: loads the scanned image, pushes
 #                      it to GHCR, attests provenance and SBOM. Outputs image+digest.
-#   deploy-staging     self-hosted runner. backup -> migrate -> deploy THAT DIGEST
-#                      -> readiness -> smoke test -> the PREVIOUS version is run
-#                      against the new schema (backward compatibility).
+#   deploy-staging     self-hosted runner. scripts/deploy.sh: backup -> migrate ->
+#                      old version still fine? -> start the new version as the
+#                      IDLE colour -> ready -> smoke -> SWITCH (nginx reload) ->
+#                      watch -> keep the old colour. Rolls back by itself.
 #   deploy-production  needs deploy-staging. Waits for a named reviewer
 #                      (environment `production`), then runs the SAME script with
 #                      the SAME digest. A machine decided it is safe; a person
@@ -21,7 +23,7 @@
 # the bytes that are pushed - publish never runs `docker build`.
 #
 # Later sessions extend THIS file:
-#   Session 11 - Blue-Green switch and automated rollback
+#   Session 12 - structured logging, metrics, dashboards
 # ============================================================================
 name: CI
 
@@ -440,14 +442,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh attestation verify "oci://$IMAGE_REF" --repo "$GITHUB_REPOSITORY"
 
-      # Needed after the deployment: which version was serving BEFORE it?
-      - name: Remember the version running now
-        id: previous
-        run: echo "ref=$(bash scripts/running-image.sh staging)" >> "$GITHUB_OUTPUT"
-
       # Everything environment-specific arrives here, from the GitHub
       # Environment `staging` - not from the image, not from the repository.
-      # Session 10: deploy.sh now backs up and migrates BEFORE starting the app.
+      # Session 11: deploy.sh is a Blue-Green release with automated rollback.
+      # A release that rolls back exits non-zero: this job is red, the system is up.
       - name: Deploy by digest
         env:
           MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
@@ -460,18 +458,30 @@ jobs:
       - name: Smoke test on Staging
         run: bash scripts/smoke-test.sh "$BASE_URL" --timeout 120
 
-      # Session 10 - the rollback guarantee, checked on every deployment:
-      # the version that was serving a minute ago must still pass the smoke
-      # test on the schema as it is NOW. If it does not, an image rollback
-      # would not recover Production - so Production is never offered this digest.
-      - name: Previous version still works on the new schema
-        if: steps.previous.outputs.ref != '' && steps.previous.outputs.ref != env.IMAGE_REF
+      # The rollback guarantee, checked on every release: the PREVIOUS version
+      # is still running as the standby colour - it must still read and write
+      # next to the new one. If it cannot, switching back would not recover
+      # Production - so Production is never offered this digest.
+      - name: Previous version still works next to the new one
         env:
           MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
           API_PORT: ${{ vars.API_PORT }}
           ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
-          PREVIOUS_REF: ${{ steps.previous.outputs.ref }}
-        run: bash scripts/verify-backward-compat.sh staging "$PREVIOUS_REF"
+        run: bash scripts/verify-backward-compat.sh staging
+
+      # What is serving, what is standing by - on the run's summary page.
+      - name: Blue-Green status
+        if: always()
+        env:
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+          API_PORT: ${{ vars.API_PORT }}
+          ASPNETCORE_ENVIRONMENT: ${{ vars.ASPNETCORE_ENVIRONMENT }}
+        run: |
+          {
+            echo '```'
+            bash scripts/bluegreen.sh status staging || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Deployment record
         if: always()
