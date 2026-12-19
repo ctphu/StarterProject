@@ -22,6 +22,10 @@ upstream app {
 server {
     listen 80;
 
+    location = /metrics {
+        return 404;
+    }
+
     location / {
         proxy_pass http://app;
 
